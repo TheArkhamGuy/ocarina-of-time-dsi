@@ -1,4 +1,5 @@
-#Ocarina of time DSi Port
+# Ocarina of time DSi Port
+
 An experimental project for a native port of *The Legend of Zelda: Ocarina of Time* to the Nintendo DSi, written in C/C++ using `libnds` and incorporating components from the `zeldaret/oot` decompilation project.
 
 The project is currently under development. It is neither an emulator nor a complete game; it does not distribute ROMs and has no scheduled release date. No builds have been validated on actual DSi hardware; the recorded measurements were obtained using `melonDS` 1.1 in DS mode, running at 67 MHz.
