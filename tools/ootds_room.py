@@ -10,6 +10,7 @@ addresses instead of guesses.
 from __future__ import annotations
 
 import argparse
+import csv
 import struct
 from pathlib import Path
 
@@ -104,7 +105,8 @@ class Room:
         self.tri2 = 0
         self.gfx_count = 0
         self.dlists: list[tuple[str, int, int]] = []
-
+        self.refs: list[tuple[str, str, int]] = []
+        self.vertex_refs: list[tuple[int, int]] = []
     def note(self, addr: int):
         self.segment_refs[seg(addr)] = self.segment_refs.get(seg(addr), 0) + 1
 
@@ -127,6 +129,8 @@ class Room:
                 if seg(cand) != 0:
                     self.note(cand)
                     self.refs.append((f"{label}@0x{pos:06X}", OPC_NAMES.get(opc, "?"), cand))
+                    if opc == 0x01:
+                        self.vertex_refs.append((hi, cand))
                     if opc == 0xDE and depth < 8 and seg(cand) == 3 and off(cand) < len(self.data):
                         self.walk(label + "/dl", cand, depth + 1)
             if opc == 0x05:
@@ -175,6 +179,7 @@ def main():
     ap.add_argument("room", help="room segment file, e.g. market_day_room_0")
     ap.add_argument("--root", default="game/oot/extracted/ntsc-1.2/baserom")
     ap.add_argument("--hex", nargs="*", default=[])
+    ap.add_argument("--vertices-csv", help="Export decoded vertices to CSV")
     args = ap.parse_args()
 
     path = Path(args.root) / args.room
@@ -190,6 +195,47 @@ def main():
     print(f"display lists walked: {len(room.dlists)}  gfx={room.gfx_count}"
           f"  G_TRI1={room.tri1} G_TRI2={room.tri2}")
     print("segment reference counts:", dict(sorted(room.segment_refs.items())))
+    print(f"vertex references: {len(room.vertex_refs)}")
+    for cmd, addr in room.vertex_refs:
+        n = (cmd >> 12) & 0xFF
+        v0 = ((cmd >> 1) & 0x7F) - n
+        print(f"  G_VTX n={n} v0={v0} address=0x{addr:08X} offset=0x{off(addr):06X}")
+    if args.vertices_csv:
+        rows = []
+        for batch, (cmd, addr) in enumerate(room.vertex_refs):
+            n = (cmd >> 12) & 0xFF
+            base = off(addr)
+
+            for i in range(n):
+                voff = base + i * 16
+                if voff + 16 > len(data):
+                    print(f"WARNING: vertex outside room at 0x{voff:X}")
+                    continue
+
+                x, y, z, flag, tex_s, tex_t = struct.unpack_from(">hhhHhh", data, voff)
+                raw = data[voff + 12:voff + 16]
+                a, b, c, d = struct.unpack(">bbbb", raw)
+
+                rows.append({
+                    "batch": batch,
+                    "vertex": i,
+                    "address": f"0x{addr:08X}",
+                    "offset": f"0x{voff:06X}",
+                    "x": x, "y": y, "z": z,
+                    "flag": f"0x{flag:04X}",
+                    "s": tex_s, "t": tex_t,
+                    "attr0": a, "attr1": b, "attr2": c, "attr3": d,
+                    "attributes_hex": raw.hex()
+                })
+
+        with open(args.vertices_csv, "w", newline="") as f:
+            writer = csv.DictWriter(f, fieldnames=rows[0].keys() if rows else [])
+            if rows:
+                writer.writeheader()
+                writer.writerows(rows)
+
+        print(f"Exported {len(rows)} vertices to {args.vertices_csv}")
+
     for label, start, length in room.dlists[:12]:
         print(f"  {label:16s} file_off=0x{start:06X} len=0x{length:X}")
 
